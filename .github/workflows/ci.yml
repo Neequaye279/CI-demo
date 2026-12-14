@@ -1,0 +1,60 @@
+name: ci
+on:
+  push:
+  pull_request:
+jobs:
+  lint:
+    runs-on: ubuntu-latest
+    steps:
+     - name: Checkout code
+       uses: actions/checkout@v4
+     - name: Run lints.sh
+       run: ./lint.sh
+  check-routes:
+    runs-on: ubuntu-latest
+    steps:
+     - name: Checkout code
+       uses: actions/checkout@v4
+     - name: Start the app
+       run:  docker compose up -d --build
+     - name: Wait for the app
+       run: |
+         for i in 1 2 3 4 5 6 7 8 9 10; do
+           if curl -s -o /dev/null -m 2 http://localhost:8092/health; then
+             exit 0
+           fi
+           sleep 1
+         done
+         echo "app did not become ready"
+         exit 1
+     - name: Check the routes
+       run: ./check-routes.sh
+     - name: Show app logs on failure
+       if: failure()
+       run: docker compose logs
+     - name: Stop the app
+       if: always()
+       run: docker compose down
+  publish:
+    needs: [lint,check-routes]
+    if: github.event_name == 'push' && github.ref == 'refs/head/main'
+    runs-on: ubuntu-latest
+    steps:
+     - name: Checkout code
+       uses: actions/checkout@v4
+     - name: Log in to Docker hub
+       env:
+        DOCKERHUB_USERNAME: ${{ secrets.DOCKERHUB_USERNAME }}
+        DOCKERHUB_TOKEN: ${{ secrets.DOCKERHUB_TOKEN }}
+       run: echo "$DOCKERHUB_TOKEN" | docker login -u "$DOCKERHUB_USERNAME" --password-stdin
+     - name: Build the image
+       env:
+        DOCKERHUB_USERNAME: ${{ secrets.DOCKERHUB_USERNAME }}
+       run: docker build -t "$DOCKERHUB_USERNAME/ci-demo:latest" -t "$DOCKERHUB_USERNAME/ci-demo:{{ github.sha }}" .
+     - name: Push the image
+       env:
+        DOCKERHUB_USERNAME: ${{ secrets.DOCKERHUB_USERNAME }}
+       run: |
+        docker push "$DOCKERHUB_USERNAME/ci-demo:latest"
+        docker push "$DOCKERHUB_USERNAME/ci-demo:${{ github.sha }}"
+ 
