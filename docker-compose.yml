@@ -1,0 +1,7 @@
+services:
+  api:
+    build: .
+    image: day39-demo
+    ports:
+      - "8092:8000"
+    restart: unless-stopped
